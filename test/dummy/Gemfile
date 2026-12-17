@@ -2,12 +2,12 @@ source "https://rubygems.org"
 
 gem "rails", ">= 6.1"
 gem "sprockets-rails"
-gem "react-rails"
 gem "sqlite3"
 gem "puma"
 
 # The gem under test
 gem "react-manifest-rails", path: "../.."
+gem "react-rails" # after it on purpose: the react_component of this gem must win whatever the order
 
 group :development do
   gem "listen"

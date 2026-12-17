@@ -19,6 +19,10 @@ require "react_manifest/gitignore_patcher"
 require "react_manifest/watcher"
 require "react_manifest/reporter"
 require "react_manifest/view_helpers"
+require "react_manifest/hot_swap"
+require "react_manifest/transform"
+require "react_manifest/pipeline"
+require "react_manifest/early_hints"
 
 module ReactManifest
   class << self
@@ -122,6 +126,29 @@ module ReactManifest
       bundles << root if root && !bundles.include?(root)
 
       bundles
+    end
+
+    # Where a component is defined: {path: (relative to Rails.root), line:, bundle:}, or nil.
+    def component_source(name)
+      name = name.to_s
+      maps = component_maps(configuration)
+      path = maps[:symbol_to_file][name]
+      return unless path
+
+      definition = /\b(?:const|let|var|function|class)\s+#{Regexp.escape(name)}\b/
+      line = File.foreach(File.join(Rails.root.to_s, path), encoding: "utf-8").with_index(1)
+                 .find { |text, _| text.match?(definition) }&.last
+      { path: path, line: line || 1, bundle: maps[:symbol_to_bundle][name] }
+    rescue SystemCallError
+      nil
+    end
+
+    # Logs a one-time warning when ExecJS would shell out to JavaScriptCore.
+    def warn_slow_execjs_runtime
+      return unless defined?(ExecJS) && ExecJS.runtime.name.to_s.match?(/JavaScript ?Core/i)
+
+      Rails.logger&.warn("[ReactManifest] ExecJS is using #{ExecJS.runtime.name}, which spawns a process per JSX " \
+                         "compile. Add `gem \"mini_racer\"` for ~17x faster compiles and snappier hot swap.")
     end
 
     # Resolve all controller bundles needed for a React component symbol.

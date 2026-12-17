@@ -102,6 +102,7 @@ module FixtureHelpers
       c.output_dir = "app/assets/javascripts"
       c.manifest_subdir = "ux_manifests"
       c.dry_run    = false
+      c.pipeline   = :sprockets # unset it follows Sprockets being loaded; these are the legacy-mode tests
       c.verbose    = false
     end
     ReactManifest.configuration

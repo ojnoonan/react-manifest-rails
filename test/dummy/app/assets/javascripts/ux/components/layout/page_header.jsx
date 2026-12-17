@@ -4,6 +4,7 @@
 
 const PageHeader = (props) => {
   const breadcrumbs = props.breadcrumbs || [];
+  const shell = React.useContext(DemoShellContext);
 
   return React.createElement('div', { className: 'mb-6' },
     breadcrumbs.length > 0 ? React.createElement('nav', { className: 'flex items-center gap-2 text-sm text-gray-500 mb-2', 'aria-label': 'Breadcrumb' },
@@ -22,6 +23,7 @@ const PageHeader = (props) => {
         React.createElement('h1', { className: 'text-2xl font-bold text-gray-900' }, props.title),
         props.subtitle ? React.createElement('p', { className: 'mt-1 text-sm text-gray-500' }, props.subtitle) : null
       ),
+      React.createElement('span', { 'data-testid': 'shell-context', className: 'text-xs text-gray-400 font-mono' }, 'context: ' + shell),
       props.actions ? React.createElement('div', { className: 'flex items-center gap-2 flex-shrink-0' }, props.actions) : null
     )
   );

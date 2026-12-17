@@ -28,3 +28,12 @@ ReactManifest.configure do |config|
   config.dry_run = false
   config.verbose = false
 end
+
+# REACT_MANIFEST_PIPELINE=native runs the dummy on the native pipeline (no Sprockets bundles, no generated files).
+ReactManifest.configuration.pipeline = ENV["REACT_MANIFEST_PIPELINE"].to_sym if ENV["REACT_MANIFEST_PIPELINE"]
+
+# The native runtime wraps every mounted component in DemoShell, so one React context reaches them all.
+if ReactManifest::Pipeline.native?
+  ReactManifest.configuration.app_shell = "DemoShell"
+  ReactManifest.configuration.app_shell_props = ->(view) { { label: "shell-ok:#{view.controller_path}" } }
+end

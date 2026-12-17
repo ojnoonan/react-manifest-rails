@@ -1,3 +1,5 @@
+require "react_manifest/view_helpers_native"
+
 module ReactManifest
   # Provides the `react_bundle_tag` view helper, included in ActionView::Base.
   #
@@ -15,9 +17,13 @@ module ReactManifest
   # tags land in the body first. react_bundle_tag hoists them into its own
   # output (the layout's <head>) so Turbolinks never re-evaluates a body script.
   module ViewHelpers
+    include NativeViewHelpers
+
     INLINE_BUNDLE_TAG = %r{<script\b[^>]*\sdata-react-manifest="([^"]*)"[^>]*></script>}
 
     def react_bundle_tag(**html_options)
+      return native_bundle_tag(html_options) if ReactManifest::Pipeline.native?
+
       request_store["react_manifest.bundle_tag_rendered"] = true
 
       # controller_path is not available in all view contexts (mailers, engines,
@@ -41,7 +47,21 @@ module ReactManifest
       tags = fresh_bundles.map do |bundle|
         javascript_include_tag("#{bundle}.js", extname: false, **bundle_tag_options(bundle, html_options))
       end
+      # First, so the error overlay catches what a bundle throws while it loads.
+      tags.unshift(javascript_include_tag(HotSwap::CLIENT_PATH, extname: false, nonce: true)) if hot_swap_client_needed?
       safe_join(tags, "\n")
+    end
+
+    # Native only. URL of a config.lazy_vendor library's own bundle; ArgumentError for any other name.
+    def react_vendor_path(name)
+      raise "react_vendor_path needs config.pipeline = :native" unless ReactManifest::Pipeline.native?
+
+      javascript_path(ReactManifest::Pipeline.lazy_vendor(name).url, extname: false)
+    end
+
+    # Native only. A plain <script> for that bundle, wherever it is called.
+    def react_vendor_tag(name)
+      native_script_tag(react_vendor_path(name), {})
     end
 
     # react-rails integration:
@@ -52,6 +72,8 @@ module ReactManifest
     # A call after react_bundle_tag is in the layout body (page chrome), so its root gets
     # data-react-persist: a Turbolinks wrapper keeps it mounted and hands it new props.
     def react_component(*args, **kwargs, &block)
+      return native_react_component(*args, **kwargs, &block) if ReactManifest::Pipeline.native?
+
       html = bundle_tag_rendered? ? super(*persistent_args(args, kwargs), &block) : super
 
       component_name = args.first
@@ -73,6 +95,13 @@ module ReactManifest
     end
 
     private
+
+    # Dev only, once per request.
+    def hot_swap_client_needed?
+      return false if !Rails.env.development? || request_store["react_manifest.hot_swap_client"]
+
+      request_store["react_manifest.hot_swap_client"] = true
+    end
 
     def bundle_tag_rendered?
       request_store["react_manifest.bundle_tag_rendered"]

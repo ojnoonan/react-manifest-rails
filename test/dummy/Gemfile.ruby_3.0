@@ -1,0 +1,4 @@
+# The dummy on Ruby 3.0 (native_pipeline_test.rb picks it), with its own lock: Rails 8 needs a newer Ruby.
+eval_gemfile "Gemfile"
+
+gem "json", "< 3" # Rails 7.1's JSON encoder passes an option json 3 removed

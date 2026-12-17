@@ -12,10 +12,13 @@
     <%# React 18 UMD (development build) via CDN %>
     <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
-    <%= javascript_include_tag "react_ujs" %>
+    <%# Under the native pipeline react_ujs and application.js come from the vendor/shared bundles below %>
+    <% unless ReactManifest::Pipeline.native? %>
+      <%= javascript_include_tag "react_ujs" %>
 
-    <%# Sprockets application bundle (lib + shared utils) %>
-    <%= javascript_include_tag "application" %>
+      <%# Sprockets application bundle (lib + shared utils) %>
+      <%= javascript_include_tag "application" %>
+    <% end %>
 
     <%# react-manifest-rails: only the bundles this controller needs %>
     <%= react_bundle_tag %>

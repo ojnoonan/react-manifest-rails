@@ -150,3 +150,62 @@ class GeneratorCheckTest < ReactManifestTest
     assert_equal gen.check.size, gen.check.size
   end
 end
+
+class ComponentSourceTest < ReactManifestTest
+  def setup
+    super
+    @config = ReactManifest.configuration
+    @ux = File.join(@tmpdir, "app/assets/javascripts/ux")
+  end
+
+  def sidecar
+    ReactManifest::ComponentIndex.path(@config)
+  end
+
+  def write_ux(rel, content)
+    path = File.join(@ux, rel)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, content)
+    path
+  end
+
+  def test_extract_reparses_only_when_content_changes
+    path = write_ux("app/orders/orders_index.js.jsx", "const OrdersIndex = () => <div />;\n")
+    ReactManifest::SymbolExtractor.expects(:extract_definitions).twice.returns(["OrdersIndex"])
+
+    3.times { ReactManifest::ComponentIndex.extract(path, :extract_definitions) }
+    File.write(path, "const OrdersIndex = () => <span />;\n")
+    ReactManifest::ComponentIndex.extract(path, :extract_definitions)
+  end
+
+  def test_symbol_to_file_is_persisted_and_component_source_resolves_it
+    write_ux("app/orders/orders_show.js.jsx", "// header\n\nconst OrdersShow = () => <div />;\n")
+    ReactManifest::Generator.new(@config).run!
+
+    stored = JSON.parse(File.read(sidecar))["symbol_to_file"]
+    assert_equal "app/assets/javascripts/ux/app/orders/orders_show.js.jsx", stored["OrdersShow"]
+
+    ReactManifest::ComponentIndex.expects(:build).never
+    assert_equal({ path: stored["OrdersShow"], line: 3, bundle: "ux_orders" },
+                 ReactManifest.component_source("OrdersShow"))
+    assert_nil ReactManifest.component_source("NopeNotThere")
+  end
+
+  def test_sidecar_without_symbol_to_file_is_rebuilt
+    ReactManifest::Generator.new(@config).run!
+    data = JSON.parse(File.read(sidecar)).tap { |d| d.delete("symbol_to_file") }
+    File.write(sidecar, JSON.generate(data))
+
+    refute_nil ReactManifest::ComponentIndex.maps(@config)[:symbol_to_file]["UsersIndex"]
+  end
+
+  def test_warns_once_when_execjs_uses_javascriptcore
+    defined_here = !defined?(ExecJS)
+    Object.const_set(:ExecJS, Struct.new(:runtime).new(Struct.new(:name).new("JavaScript Core (macOS)")))
+    Rails.logger.expects(:warn).with(regexp_matches(/mini_racer/))
+
+    ReactManifest.warn_slow_execjs_runtime
+  ensure
+    Object.send(:remove_const, :ExecJS) if defined_here
+  end
+end

@@ -13,7 +13,7 @@ module ReactManifest
   # regeneration is already in progress when a new change arrives, only one
   # additional regeneration is queued (not one per file event).
   module Watcher
-    DEBOUNCE_SECONDS = 0.3
+    DEBOUNCE_SECONDS = 0.05 # hot swap budget is ~300 ms; regen_loop already coalesces bursts
     BRANCH_SWITCH_COOLDOWN = 3
 
     class << self
@@ -28,10 +28,10 @@ module ReactManifest
           return
         end
 
-        root = config.abs_ux_root
+        roots = Pipeline.watch_dirs(config)
 
-        unless Dir.exist?(root)
-          log_warn "ux_root does not exist (#{root}) — file watching disabled until directory is created."
+        if roots.empty?
+          log_warn "no source directory exists — file watching disabled until one is created."
           return
         end
 
@@ -40,12 +40,13 @@ module ReactManifest
         @last_git_head = read_git_head
         @branch_switch_until = nil
 
-        log_info "Watching #{root.sub("#{Rails.root}/", '')} for changes..."
+        log_info "Watching #{roots.map { |r| r.sub("#{Rails.root}/", '') }.join(', ')} for changes..."
 
         @listener = Listen.to(
-          root,
-          only: config.extensions_pattern,
-          latency: DEBOUNCE_SECONDS
+          *roots,
+          only: Pipeline.watch_pattern(config),
+          latency: DEBOUNCE_SECONDS,
+          wait_for_delay: DEBOUNCE_SECONDS
         ) do |modified, added, removed|
           changed = (modified + added + removed).map { |f| File.basename(f) }
           log_info "File change detected: #{changed.join(', ')}"
@@ -53,11 +54,14 @@ module ReactManifest
         end
 
         @listener.start
+        @css_listener = HotSwap.watch_stylesheets(DEBOUNCE_SECONDS)
       end
 
       def stop
         @listener&.stop
         @listener = nil
+        @css_listener&.stop
+        @css_listener = nil
         @regen_thread&.join(5)
         @regen_thread = nil
       end
@@ -76,6 +80,7 @@ module ReactManifest
         end
         @regen_thread  = nil
         @regen_pending = false
+        @pending_reload = nil
         @regen_mutex   = nil
         @git_dir       = nil
         @last_git_head = nil
@@ -90,9 +95,23 @@ module ReactManifest
           return
         end
 
+        return HotSwap.publish_native_changes(modified, added, removed, config) if Pipeline.native?(config)
+
         (modified + added + removed).each { |f| Scanner.invalidate(f) }
         ReactManifest.invalidate_component_maps!
+        publish_changes(modified, added, removed, config)
         schedule_regeneration(config)
+      end
+
+      # Feeds the hot swap change log. Added/removed files rewrite manifests, so the
+      # page can only reload once regeneration has finished (see regen_loop).
+      def publish_changes(modified, added, removed, config)
+        if added.any? || removed.any?
+          @pending_reload = "files added or removed"
+          return
+        end
+
+        modified.each { |file| HotSwap.publish_modified(file, config) }
       end
 
       def branch_switch_detected?
@@ -153,7 +172,10 @@ module ReactManifest
       def regen_loop(config, mutex)
         loop do
           mutex.synchronize { @regen_pending = false }
-          regenerate!(config)
+          rewritten = regenerate!(config)
+          reason = mutex.synchronize { @pending_reload.tap { @pending_reload = nil } }
+          reason ||= "manifests rewritten" if rewritten
+          HotSwap.push(kind: "reload", reason: reason) if reason
           still_pending = mutex.synchronize { @regen_pending }
           break unless still_pending
         end
@@ -163,9 +185,11 @@ module ReactManifest
         results = Generator.new(config).run!
         written = results.count { |r| r[:status] == :written }
         log_info "#{written} manifest(s) written" if written.positive?
+        results.any? { |r| %i[written removed_orphan].include?(r[:status]) }
       rescue StandardError => e
         log_warn "Error during regeneration: #{e.message}"
         log_debug e.backtrace.first(5).join("\n") if config.verbose?
+        false
       end
     end
   end

@@ -1,0 +1,3 @@
+function UsersShow() {
+  return <Panel />;
+}
