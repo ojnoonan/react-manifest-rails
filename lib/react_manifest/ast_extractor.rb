@@ -22,7 +22,12 @@ module ReactManifest
   V8_LOCK = Monitor.new
 
   module ForkGuard
-    def _fork = V8_LOCK.synchronize { super }
+    def _fork
+      V8_LOCK.synchronize do
+        AstExtractor.close_before_fork
+        super
+      end
+    end
   end
 
   # Ruby 3.0 has no _fork, so every public way to fork is wrapped. The block form never returns in the child, which
@@ -30,6 +35,7 @@ module ReactManifest
   module LegacyForkGuard
     def fork
       V8_LOCK.synchronize do
+        AstExtractor.close_before_fork
         next super() unless block_given?
 
         super() do
@@ -92,10 +98,26 @@ module ReactManifest
       function __reactManifestMinify(content, opts) {
         return JSON.stringify(__astExtractor.minify(content, opts));
       }
+      function __reactManifestBuiltins() {
+        return JSON.stringify(Object.getOwnPropertyNames(globalThis));
+      }
     JS
+
+    # On Linux with these mini_racer versions, a child that starts V8 crashes (SIGSEGV) if its parent had a context
+    # open at the fork. Only these: closing one before a fork can hang the child on 0.21.
+    CLOSE_BEFORE_FORK = Gem::Version.new(MiniRacer::VERSION).between?(Gem::Version.new("0.9.0"),
+                                                                      Gem::Version.new("0.16.0"))
 
     class << self
       include ReactManifest::Logging
+
+      # Called by the fork guards, inside V8_LOCK. The parent opens a new context on its next call.
+      def close_before_fork
+        return unless CLOSE_BEFORE_FORK && @context && @pid == Process.pid
+
+        @context.dispose
+        @context = nil
+      end
 
       def extract_definitions(content, file_path: nil)
         result = call_js("__reactManifestExtractDefinitions", content)
@@ -137,6 +159,9 @@ module ReactManifest
       # "code" of one file lowered to a classic script (top-level const/let/class to var, then JSX), one parse;
       # "error" like the other methods when it cannot.
       def lower_source(content, path) = call_js("__reactManifestLowerSource", content, path.to_s)
+
+      # Names V8 itself provides. The engine's own globals start with __.
+      def js_builtins = call_js("__reactManifestBuiltins").grep_v(/\A__/)
 
       def member_usage(content, global) = call_js("__reactManifestMemberUsage", content, global)
       def shake(content, used, mode) = call_js("__reactManifestShake", content, used, mode.to_s)

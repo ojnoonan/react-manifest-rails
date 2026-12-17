@@ -15,16 +15,8 @@ module ReactManifest
 
       # JS builtins (read from V8 itself, so they track the engine) plus the browser list.
       def platform_globals
-        @platform_globals ||= (js_builtins + File.readlines(BROWSER_GLOBALS_FILE, chomp: true)).to_set.freeze
-      end
-
-      def js_builtins
-        require "mini_racer"
-        JSON.parse(V8_LOCK.synchronize do
-          MiniRacer::Context.new.eval("JSON.stringify(Object.getOwnPropertyNames(globalThis))")
-        end)
-      rescue LoadError
-        []
+        @platform_globals ||= (AstExtractor.js_builtins + File.readlines(BROWSER_GLOBALS_FILE,
+                                                                         chomp: true)).to_set.freeze
       end
 
       # +page_roots+: the root names of one page. Returns

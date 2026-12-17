@@ -1,4 +1,5 @@
 require "test_helper"
+require "open3"
 require_relative "../../fixtures/pipeline/_harness"
 
 # Engine failure modes: racy stats, build identity, forked workers.
@@ -45,9 +46,22 @@ class PipelineEngineHardeningTest < Minitest::Test
     assert_includes P::Ledger.engine_id, digest
   end
 
-  def test_forked_workers_build_their_own_context_instead_of_hanging_on_the_parents
+  # In a process of its own: mini_racer 0.9 to 0.16 crash the child on Linux when any V8 context is open at the fork,
+  # and other tests leave theirs open.
+  FORK_SCRIPT = <<~'RUBY'.freeze
+    require "logger"
+    require "react_manifest"
+    A = ReactManifest::AstExtractor
     A.lower_source("const P = <i/>;\n", "/p.jsx") # the preload_app case: used before the fork
-    pids = Array.new(3) { |w| fork { exit!(worker_status(w)) } }
+    pids = Array.new(3) do |w|
+      fork do
+        threads = Array.new(3) do
+          Thread.new { Array.new(5) { |i| A.lower_source("const C#{w}#{i} = <b/>;\n", "/c.jsx")["success"] }.all? }
+        end
+        GC.start
+        exit!(threads.all?(&:value) ? 0 : 3)
+      end
+    end
     deadline = Time.now + 20
     statuses = pids.map do |pid|
       status = nil
@@ -55,8 +69,14 @@ class PipelineEngineHardeningTest < Minitest::Test
       Process.kill("KILL", pid) && Process.wait(pid) unless status
       status&.exitstatus
     end
+    parent = A.lower_source("const Q = <i/>;\n", "/q.jsx")["success"]
+    puts "STATUS#{statuses.inspect} #{parent}"
+  RUBY
 
-    assert_equal [0, 0, 0], statuses
+  def test_forked_workers_build_their_own_context_instead_of_hanging_on_the_parents
+    out, err, = Open3.capture3(RbConfig.ruby, "-I#{File.expand_path('../../../lib', __dir__)}", "-e", FORK_SCRIPT)
+
+    assert_equal "[0, 0, 0] true", out[/^STATUS(.*)$/, 1], err.lines.first(5).join
   end
 
   def test_a_fork_waits_until_no_thread_is_inside_v8
@@ -88,17 +108,5 @@ class PipelineEngineHardeningTest < Minitest::Test
         assert A.lower_source("const S = <i/>;\n", "/s.jsx")["success"]
       end
     end
-  end
-
-  private
-
-  def worker_status(worker)
-    threads = Array.new(3) do
-      Thread.new do
-        Array.new(5) { |i| A.lower_source("const C#{worker}#{i} = <b/>;\n", "/c.jsx")["success"] }.all?
-      end
-    end
-    GC.start
-    threads.all?(&:value) ? 0 : 3
   end
 end
