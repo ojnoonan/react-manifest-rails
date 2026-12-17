@@ -105,7 +105,10 @@ namespace :react_manifest do
   desc "Generate all ux_*.js Sprockets manifests from the ux/ directory tree"
   task generate: :environment do
     config = ReactManifest.configuration
-    next if ReactManifest::Pipeline.native?(config) # native mode generates no manifests; see native:precompile
+    if ReactManifest::Pipeline.native?(config) # generates no manifests; see native:precompile
+      ReactManifest::SprocketsManifestPatcher.new(config).ensure_linked_dir!
+      next
+    end
 
     unless Dir.exist?(config.abs_ux_root)
       puts "[ReactManifest] ux_root not found: #{config.abs_ux_root}"

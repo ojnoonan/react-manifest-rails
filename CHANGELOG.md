@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Development errors name the source file and its real line: one file per script, and a file that does not compile shows `file:line:column` on page load as well as on save, where it used to answer 500.
 - An app's own mounter (a `react_wrapper` that calls `ReactRailsUJS.removeEvent(..., ReactRailsUJS.handleMount)`) takes over from the native runtime, as it does from react_ujs.
 - A top-level `const history = ...`, `name`, `status` or another name whose `window` property would swallow the value keeps its `const`. Declaring `document`, `location`, `top` or `window` is a compile error at its line.
+- Switching to native with `//= link_tree ../javascripts/ux_manifests` still in `manifest.js` no longer breaks a fresh checkout or deploy, where that gitignored folder does not exist.
 
 ### Changed
 

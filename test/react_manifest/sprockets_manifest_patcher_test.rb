@@ -107,4 +107,15 @@ class SprocketsManifestPatcherTest < ReactManifestTest
     FileUtils.rm_f(manifest_path)
     refute @patcher.already_patched?
   end
+
+  def test_ensure_linked_dir_creates_the_generated_folder_only_when_the_manifest_links_it
+    FileUtils.rm_rf(@config.abs_manifest_dir)
+    write_manifest("//= link_tree ../images\n")
+    @patcher.ensure_linked_dir!
+    refute Dir.exist?(@config.abs_manifest_dir)
+
+    write_manifest(@patcher.link_tree_directive)
+    @patcher.ensure_linked_dir!
+    assert Dir.exist?(@config.abs_manifest_dir)
+  end
 end

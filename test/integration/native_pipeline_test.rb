@@ -10,7 +10,8 @@ class NativePipelineIntegrationTest < Minitest::Test
   PROBE = File.expand_path("native_dummy_probe.rb", __dir__)
 
   def app_state
-    Dir.glob(File.join(DUMMY_APP, "**/*")).map { |f| [f, File.directory?(f) ? 0 : File.mtime(f).to_f] }
+    # Files only: an empty ux_manifests/ may appear when manifest.js links it.
+    Dir.glob(File.join(DUMMY_APP, "**/*")).select { |f| File.file?(f) }.map { |f| [f, File.mtime(f).to_f] }
   end
 
   def run_probe(gemfile: "Gemfile")
@@ -87,9 +88,7 @@ class NativePipelineIntegrationTest < Minitest::Test
     Rails.application.load_tasks
     assets = Rake::Task["assets:precompile"]
     assets.enhance { order << :assets } # an asset pipeline the Gemfile lists after this gem
-    task = Rake::Task["react_manifest:generate"]
-    task.clear_actions
-    task.enhance { order << :generate }
+    Rake::Task["react_manifest:generate"].enhance { order << :generate }
     Kernel.send(:define_method, :system) { |*_args, **_opts| order << :native } # the fresh rake process
     assets.invoke
     puts "ORDER#{order.join(',')}"

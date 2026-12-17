@@ -12,7 +12,10 @@ module ReactManifest
       next if defined?(Rails::Console)
 
       config = ReactManifest.configuration
-      next if ReactManifest::Pipeline.native?(config) # native mode writes nothing into the app tree
+      if ReactManifest::Pipeline.native?(config) # generates nothing
+        ReactManifest::SprocketsManifestPatcher.new(config).ensure_linked_dir!
+        next
+      end
 
       begin
         results = ReactManifest::Generator.new(config).run!
