@@ -1,0 +1,3 @@
+const Broken = () => {
+  return <div>
+};
