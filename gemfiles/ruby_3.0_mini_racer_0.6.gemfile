@@ -1,0 +1,5 @@
+# Ruby 3.0 with the oldest V8 an app is known to pin (mini_racer 0.6.4, Node 16's).
+#   BUNDLE_GEMFILE=gemfiles/ruby_3.0_mini_racer_0.6.gemfile bundle exec rake test
+eval_gemfile "ruby_3.0.gemfile"
+
+gem "mini_racer", "~> 0.6.4"

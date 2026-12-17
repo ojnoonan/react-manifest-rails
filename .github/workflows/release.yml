@@ -21,6 +21,15 @@ jobs:
         ruby-version: ${{ matrix.ruby-version }}
         bundler-cache: true
 
+    # test/integration boots these apps in child processes. Their lockfiles are for macOS, so resolve afresh.
+    - name: Install the test apps' gems
+      run: |
+        rm -f test/dummy/*.lock
+        suffix=$(ruby -e 'print ".ruby_3.0" if RUBY_VERSION < "3.1"')
+        for g in Gemfile Gemfile.no_react_rails; do
+          BUNDLE_GEMFILE="$PWD/test/dummy/$g$suffix" bundle install
+        done
+
     - name: Run tests
       run: bundle exec rake test
 

@@ -5,19 +5,18 @@ Gem::Specification.new do |spec|
   spec.version     = ReactManifest::VERSION
   spec.authors     = ["Oliver Noonan"]
   spec.email       = [""]
-  spec.summary     = "Zero-touch Sprockets manifest generation for react-rails apps"
+  spec.summary     = "Serves each Rails page only the React code it uses, without Node"
   spec.description = <<~DESC
-    react-manifest-rails automatically generates per-controller Sprockets manifest
-    files for Rails applications using react-rails + Sprockets. It eliminates the
-    monolithic application.js by creating lean, controller-specific ux_*.js bundles,
-    watches for file changes in development, and provides a smart react_bundle_tag
-    view helper that auto-selects the correct bundle per controller.
+    react-manifest-rails compiles JSX and serves each page of a Rails app only the React
+    components, hooks and vendor code it uses, with no Node.js, no imports and no generated
+    files. It can also generate per-controller Sprockets manifests for apps that stay on
+    Sprockets. In development it updates components as you save and shows errors at the
+    source line.
   DESC
-  spec.homepage      = "https://github.com/olivernoonan/react-manifest-rails"
+  spec.homepage      = "https://github.com/ojnoonan/react-manifest-rails"
   spec.license       = "MIT"
   spec.required_ruby_version = ">= 3.0.0"
 
-  spec.metadata["homepage_uri"]    = spec.homepage
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["changelog_uri"]   = "#{spec.homepage}/blob/master/CHANGELOG.md"
   spec.metadata["bug_tracker_uri"] = "#{spec.homepage}/issues"
@@ -29,14 +28,13 @@ Gem::Specification.new do |spec|
     "LICENSE",
     "README.md",
     "CHANGELOG.md"
-  ].reject { |f| f.include?("/node_modules/") } # vendor/build's npm install tree is build-time only
+  ].reject { |f| f.include?("/vendor/build/") } # sources of vendor/ast_extractor.js, for maintainers
 
   spec.require_paths = ["lib"]
 
   # Runtime dependencies
+  spec.add_dependency "mini_racer", ">= 0.6.4" # the oldest V8 the tests run on
   spec.add_dependency "railties", ">= 7.0", "< 9"
-  # AstExtractor needs MiniRacer::Context#eval/#call (Context#call: 0.2.0).
-  spec.add_dependency "mini_racer", ">= 0.2"
 
   # Development dependencies
   spec.add_development_dependency "minitest", "~> 5.0"
