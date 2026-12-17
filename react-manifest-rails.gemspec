@@ -33,7 +33,8 @@ Gem::Specification.new do |spec|
   spec.require_paths = ["lib"]
 
   # Runtime dependencies
-  spec.add_dependency "mini_racer", ">= 0.6.4" # the oldest V8 the tests run on
+  # 0.6.4 is the oldest the tests run on. The three excluded segfault, 0.12.0 in forked Puma workers on Linux.
+  spec.add_dependency "mini_racer", ">= 0.6.4", "!= 0.12.0", "!= 0.13.0", "!= 0.15.0"
   spec.add_dependency "railties", ">= 7.0", "< 9"
 
   # Development dependencies

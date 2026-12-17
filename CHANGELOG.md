@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Needs mini_racer 0.6.4 or newer (was 0.2).
+- Needs mini_racer 0.6.4 or newer (was 0.2), except 0.12.0, 0.13.0 and 0.15.0, which segfault. On Ruby 3.0 Bundler used to pick 0.12.0; it now picks 0.9.0.
 - Sprockets mode, development only: pages load a hot swap client with the error overlay, and a saved file updates the page without a reload where it can. Production output is unchanged.
 
 ## [0.3.2] - 2026-10-13

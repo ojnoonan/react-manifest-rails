@@ -307,7 +307,7 @@ If you use `external_roots`, `react_manifest:analyze` and generation warnings wi
 ## Compatibility
 
 - Ruby: 3.0+
-- mini_racer: 0.6.4+
+- mini_racer: 0.6.4+, except 0.12.0, 0.13.0 and 0.15.0 (they segfault)
 - Rails: 7.x – 8.x
 - Asset pipeline: Sprockets 3 and 4
 - JS compressors: uglifier / mini_racer, terser, libv8 / therubyracer — all work transparently
