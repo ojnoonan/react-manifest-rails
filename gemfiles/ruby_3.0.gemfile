@@ -6,6 +6,7 @@ gemspec path: ".."
 
 gem "json", "< 3" # Rails 7.1's JSON encoder passes an option json 3 removed
 gem "parallel", "< 2.0"
+gem "psych", "< 4" # on Linux, Ruby 3.0's own psych.rb loads this gem's .so: the versions must match
 gem "react-rails", require: false # its bundled React is what the rendering tests run against
 gem "rubocop", require: false
 gem "simplecov", require: false
