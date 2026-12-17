@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (native pipeline)
+
+- Zero config: an unset `config.pipeline` is native when Sprockets is not loaded, `lazy_vendor` and `keep` are inferred, React 18.2.0 ships in the gem, `assets:precompile` is defined when missing, `rake react_manifest:link` suggests `app_shell`.
+- Self-healing: a component or hook name the linker missed is fetched on first read (`runtime/heal.js`, `heal-<id>` chunks, one cached name map). Precompile emits them.
+- One tracked `react-manifest-digest` meta tag for Turbolinks and Turbo. Script tags carry `content_security_policy_nonce`.
+- Forked workers (Puma `preload_app!`) no longer hang when the fork lands while a thread is inside V8: V8 calls and forking share one lock.
+- Runs on Ruby 3.0 and on mini_racer 0.6.4 and newer (`gemfiles/`).
+- Runs beside Sprockets: a file a layout already loads, through `javascript_include_tag` or a plain `<script src="/vendor/react.js">`, stays out of the bundles instead of running twice. `//= require` of a gem asset (jQuery, active_scaffold) is no longer an error while Sprockets is loaded.
+- Runs beside react-rails, react_ujs, turbo-rails, importmap-rails and stimulus-rails: `react_component` is this gem's whatever the Gemfile order, a real react_ujs no longer mounts a second copy, `//= require react` leaves one React on the page, and ES modules and importmap pins stay out of the bundles.
+- `ReactRailsUJS.mountComponents`, `unmountComponents` and `findDOMNodes` take an element or a selector, as in react_ujs.
+- A page without components ships React, the runtime and the side-effect files, so a Turbolinks or Turbo visit from it can mount the next page's components. Mail views get no script tags.
+- New development error overlay behind a button in the corner (errors are no longer drawn in the page): code frame, open in editor (or in an open mbeditor tab), stack, copy, several errors at once; render, event handler and promise errors as well as syntax errors. `ReactManifestHot.report` feeds it from an app's own error boundary.
+- Development errors name the source file and its real line: one file per script, and a file that does not compile shows `file:line:column` on page load as well as on save, where it used to answer 500.
+- An app's own mounter (a `react_wrapper` that calls `ReactRailsUJS.removeEvent(..., ReactRailsUJS.handleMount)`) takes over from the native runtime, as it does from react_ujs.
+- A top-level `const history = ...`, `name`, `status` or another name whose `window` property would swallow the value keeps its `const`. Declaring `document`, `location`, `top` or `window` is a compile error at its line.
+
+### Changed
+
+- Needs mini_racer 0.6.4 or newer (was 0.2).
+- Sprockets mode, development only: pages load a hot swap client with the error overlay, and a saved file updates the page without a reload where it can. Production output is unchanged.
+
 ## [0.3.2] - 2026-10-13
 
 ### Added
