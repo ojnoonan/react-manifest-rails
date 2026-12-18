@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0.pre1] - 2026-12-18
+
 ### Added (native pipeline)
 
 - Zero config: an unset `config.pipeline` is native when Sprockets is not loaded, `lazy_vendor` and `keep` are inferred, React 18.2.0 ships in the gem, `assets:precompile` is defined when missing, `rake react_manifest:link` suggests `app_shell`.
