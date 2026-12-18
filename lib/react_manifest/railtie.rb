@@ -12,6 +12,10 @@ module ReactManifest
       next if defined?(Rails::Console)
 
       config = ReactManifest.configuration
+      if ReactManifest::Pipeline.native?(config) # generates nothing
+        ReactManifest::SprocketsManifestPatcher.new(config).ensure_linked_dir!
+        next
+      end
 
       begin
         results = ReactManifest::Generator.new(config).run!
@@ -47,6 +51,7 @@ module ReactManifest
       app.config.assets.paths.unshift(manifest_dir)
 
       app.config.assets.configure do |env|
+        next if ReactManifest::Pipeline.native? # native mode never touches react-rails
         next unless defined?(React::JSX::Processor)
 
         begin
@@ -79,10 +84,35 @@ module ReactManifest
       end
     end
 
+    # Dev-only hot swap: long-poll endpoint + client script. Behind HostAuthorization (a rebound host gets 403 like any
+    # page) and ahead of the executor, so the 25 s wait never holds the executor or the reload lock.
+    initializer "react_manifest.hot_swap" do |app|
+      next unless Rails.env.development?
+
+      app.middleware.insert_before ActionDispatch::Executor, ReactManifest::HotSwap::Middleware
+      ReactManifest.warn_slow_execjs_runtime unless ReactManifest::Pipeline.native?
+    end
+
+    # Native bundles at /rm-assets, all environments. In production a precompiled public/assets/rm wins.
+    initializer "react_manifest.native_server", after: :load_config_initializers do |app|
+      next unless ReactManifest::Pipeline.native?
+
+      public_dir = app.root.join("public/assets/rm").to_s if ReactManifest::Pipeline.frozen_tree?
+      app.middleware.insert_before 0, ReactManifest::Pipeline::Server, public_dir: public_dir
+    end
+
+    # Early hints for the page's chunks (native only; EarlyHints skips itself otherwise).
+    initializer "react_manifest.early_hints" do
+      ActiveSupport.on_load(:action_controller_base) do
+        before_action { |controller| ReactManifest::EarlyHints.call(controller) }
+      end
+    end
+
     # ----------------------------------------------------------------
     # Include react_bundle_tag in all ActionView templates
     # ----------------------------------------------------------------
-    initializer "react_manifest.view_helpers" do
+    # After react-rails' own, or its react_component hides this one when the Gemfile lists react-rails last.
+    initializer "react_manifest.view_helpers", after: "react_rails.setup_view_helpers" do
       ActiveSupport.on_load(:action_view) do
         include ReactManifest::ViewHelpers
       end
@@ -99,9 +129,23 @@ module ReactManifest
     rake_tasks do
       load File.expand_path("../../tasks/react_manifest.rake", __dir__)
 
-      if Rake::Task.task_defined?("assets:precompile")
-        Rake::Task["assets:precompile"].enhance(["react_manifest:generate"])
+      # Both are no-ops unless their pipeline is active; config is not loaded yet when tasks are defined.
+      # An app with no asset pipeline gem has no assets:precompile; deploy scripts still call it, so define it.
+      Rake::Task.define_task("assets:precompile") unless Rake::Task.task_defined?("assets:precompile")
+      precompile = Rake::Task["assets:precompile"]
+      # After the asset pipeline's own work, in a fresh process: a .js.erb's asset_path reads the manifest the pipeline
+      # just wrote, and this process loaded its copy before that. A failure fails assets:precompile.
+      # Added by a prerequisite, when every gem has defined its tasks: the pipeline's action is added after this line
+      # when the Gemfile lists it after this gem.
+      last = Rake::Task.define_task("react_manifest:native:last") do
+        precompile.enhance do
+          next unless ReactManifest::Pipeline.native?
+
+          ran = system(Gem.ruby, "-S", "rake", "react_manifest:native:precompile", chdir: Rails.root.to_s)
+          raise "react_manifest:native:precompile failed" unless ran
+        end
       end
+      precompile.enhance(["react_manifest:generate", last.name])
     end
   end
 end

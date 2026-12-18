@@ -567,6 +567,22 @@ class ViewHelpersTest < ReactManifestTest
     assert_includes component_html, "data-react-component='UsersIndex'"
   end
 
+  def test_react_bundle_tag_injects_hot_swap_client_only_in_development_and_once
+    Rails.stubs(:env).returns(FakeRails::FakeEnv.new("development"))
+    view = host_with_bundle_tag_class.new("users")
+
+    tag = view.react_bundle_tag
+
+    assert_operator tag.index("__react_manifest/client.js"), :<, tag.index("ux_users.js"), "before the bundles"
+    refute_includes view.react_bundle_tag, "__react_manifest"
+  end
+
+  def test_react_bundle_tag_has_no_hot_swap_client_outside_development
+    view = host_with_bundle_tag_class.new("users")
+
+    refute_includes view.react_bundle_tag, "__react_manifest"
+  end
+
   def test_react_component_emits_always_include_bundle_tag
     # Without a react_bundle_tag in the layout, react_component must still deliver
     # always_include bundles so their symbols are on the page (the reason the

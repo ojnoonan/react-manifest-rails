@@ -105,6 +105,10 @@ namespace :react_manifest do
   desc "Generate all ux_*.js Sprockets manifests from the ux/ directory tree"
   task generate: :environment do
     config = ReactManifest.configuration
+    if ReactManifest::Pipeline.native?(config) # generates no manifests; see native:precompile
+      ReactManifest::SprocketsManifestPatcher.new(config).ensure_linked_dir!
+      next
+    end
 
     unless Dir.exist?(config.abs_ux_root)
       puts "[ReactManifest] ux_root not found: #{config.abs_ux_root}"
@@ -134,6 +138,51 @@ namespace :react_manifest do
       puts "[ReactManifest] NOTICE: app/assets/config/manifest.js is missing the link_tree directive."
       puts "[ReactManifest] Run `rails react_manifest:setup` to add it automatically."
     end
+  end
+
+  namespace :native do
+    desc "Native pipeline: write every known page's bundles to public/assets/rm (+ .gz, manifest.json)"
+    task precompile: :environment do
+      next unless ReactManifest::Pipeline.native?
+
+      manifest = ReactManifest::Pipeline::Precompile.call(Rails.root.join("public/assets/rm").to_s)
+      puts "[ReactManifest] native: #{manifest[:bundles].size} bundle(s) for #{manifest[:pages].size} page(s) " \
+           "in public/assets/rm"
+    end
+  end
+
+  desc "Link check per page: unresolved names and dynamic-global hazards (STRICT=1 exits 1 on unresolved)"
+  task link: :environment do
+    require "react_manifest/pipeline"
+    require "react_manifest/pipeline/linker"
+    config = ReactManifest.configuration
+    graph = ReactManifest::Pipeline.graph
+    root = File.realpath(Rails.root.to_s)
+    ReactManifest::Pipeline.inferences.each { |note| puts "inferred #{note}" }
+    short = ->(path) { path.delete_prefix("#{root}/") }
+    in_layout = ReactManifest::Pipeline.layout_files
+    in_layout.each_key { |path| puts "not bundled #{short.call(path)}: the page already loads it without this gem" }
+    failed = false
+    ReactManifest::Pipeline.pages.each do |page, names|
+      closure = graph.closure(names)
+      result = ReactManifest::Pipeline::Linker.check(graph, names)
+      puts "#{page}: #{closure[:app].size} app + #{closure[:vendor].size} vendor file(s)"
+      result[:unresolved].except(*in_layout.values.flatten).each do |name, paths|
+        failed = true
+        puts "  unresolved #{name}: #{paths.map(&short).join(', ')}"
+      end
+      result[:hazards].each { |h| puts "  hazard #{h[:kind]} #{short.call(h[:file])}:#{h[:line]}" }
+    end
+    graph.lazy_names.each do |name|
+      bundle = ReactManifest::Pipeline.lazy_vendor(name)
+      puts "lazy vendor #{name}: #{short.call(bundle.files.first.path)} #{bundle.url}"
+    end
+    shells = config.app_shell.nil? ? ReactManifest::Pipeline.shell_candidates : []
+    shell, = shells
+    puts "", "suggested: config.app_shell = #{shell.inspect} (reads children, renders a Provider)" if shells.size == 1
+    puts "", "vendor trimming (production):"
+    ReactManifest::Pipeline::VendorShaker.report(graph, config, store: ReactManifest::Pipeline.store).each { |r| puts "  #{r}" }
+    exit 1 if failed && ENV["STRICT"] == "1"
   end
 
   desc "Fail (exit 1, warnings on stderr) if any bundle declares the same top-level binding twice; writes nothing"

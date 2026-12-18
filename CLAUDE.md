@@ -22,7 +22,22 @@ Coverage is written to `coverage/` via simplecov after every test run.
 
 ## Architecture
 
-This is a Rails gem (`react-manifest-rails`) that auto-generates per-controller Sprockets manifest files for apps using `react-rails` + Sprockets. The core idea: instead of one monolithic `application.js`, each controller gets a lean `ux_<controller>.js` that only loads what it needs.
+This is a Rails gem (`react-manifest-rails`) that serves each page only the React code it uses. It has two modes, chosen by `config.pipeline` (unset: native when Sprockets is not loaded):
+
+- **Native** (`:native`): compiles and serves the JS itself from `/rm-assets/`, writes nothing under `app/`. See "Native pipeline" below and `docs/adr/`.
+- **Sprockets**: generates per-controller Sprockets manifests (`ux_<controller>.js`). The next sections, up to "Railtie hooks", describe this mode.
+
+### Native pipeline
+
+`Sources` (scan, parse) → `Graph` (who defines and uses each global) → `Roots` (components each view renders) → `Bundler` (chunks per page) → `Server` (dev) or `Precompile` (production). Files are in `lib/react_manifest/pipeline/`, the facade is `pipeline.rb`.
+
+- **`Transform`** (`transform.rb`, `transform/`): JSX to a classic script, top-level `const`/`let`/`class` to `var`. Output keeps every source line. Raises `Transform::Error` with `path`, `line`, `column`, `reason`.
+- **`AstExtractor`** (`ast_extractor.rb`): the JS engine (Acorn, Sucrase, minifier) in mini_racer. Source in `vendor/build/`, committed bundle in `vendor/ast_extractor.js`; `vendor/build/README.md` says how to rebuild it.
+- **`Vendor`, `VendorShaker`**: read UMD wrappers for their globals and trim unused members in production.
+- **`runtime/mount.js`** replaces react_ujs; **`runtime/heal.js`** fetches a component the static scan missed.
+- **`HotSwap`** (`hot_swap.rb`, `hot_swap_client.js`): development live update, in both modes. `error_overlay.js` is the error screen, opened from a button in the corner (nothing is drawn in the page); "Open in mbeditor" talks to open editors over `BroadcastChannel("mbeditor")`, with `Mbeditor.file_url` for the link; `GET /__react_manifest/frame` gives it source lines, from source dirs only.
+- Development serves one file per script so error lines match the source. Other environments use chunks of about 256 KB.
+- Sources are UMD files and globals: no `import`, and no TypeScript (`.ts`/`.tsx` are ignored).
 
 ### Generated file layout (inside a host app)
 
@@ -58,7 +73,7 @@ Both Scanner and Generator delegate all JS symbol work to `SymbolExtractor`.
    bundle is promoted into `ux_shared` (transitively) so each file is emitted into
    exactly one bundle; `auto_shared = false` restores legacy cross-app inlining.
 
-4. **`Configuration`** (`configuration.rb`) — single config object. Key options: `ux_root`, `app_dir`, `output_dir`, `extensions` (`%w[js jsx]` by default; add `ts tsx` for TypeScript), `shared_bundle`, `always_include`, `exclude_paths`, `dry_run`, `verbose`. Provides `excluded_path?(abs_path)` (shared predicate used by Scanner and Generator) and `cache_key` (hash over the six fields that affect component maps, used to auto-invalidate `@component_maps_cache` on mutation).
+4. **`Configuration`** (`configuration.rb`) — single config object. Key options: `ux_root`, `app_dir`, `output_dir`, `extensions` (`%w[js jsx]` by default), `shared_bundle`, `always_include`, `exclude_paths`, `dry_run`, `verbose`. Provides `excluded_path?(abs_path)` (shared predicate used by Scanner and Generator) and `cache_key` (hash over the six fields that affect component maps, used to auto-invalidate `@component_maps_cache` on mutation).
 
 5. **`SymbolExtractor`** (`symbol_extractor.rb`) — `module_function` module with two methods: `extract_definitions(content)` returns all PascalCase/hook symbols defined in a JS/JSX string; `extract_usages(content)` returns all external symbols referenced (filters out locally-defined names and `JS_BUILTINS`). Single source of truth for all regex patterns and builtins. Called by Scanner, Generator, and `ReactManifest.resolve_bundles_for_component_direct`.
 
@@ -87,7 +102,8 @@ The `ReactManifest` module (including `resolve_bundles` and `controller_candidat
 
 ### Key constraints
 
-- No AST parsing or Node.js — symbol detection is pure Ruby regex.
+- No Node.js at install or run time. JS is parsed with Acorn in mini_racer; `SymbolExtractor` falls back to Ruby regex per file when that fails.
+- Ruby 3.0+, and no runtime gem dependency beyond railties and mini_racer.
 - The `listen` gem is a soft dependency; never make it required at runtime.
 - Generated files carry an `AUTO-GENERATED` header; the generator never touches files without it.
 - All manifest writes are atomic (tmp + rename). Content is built fully in memory before any I/O begins.
@@ -104,4 +120,4 @@ Default canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `read
 
 ### Domain docs
 
-Single-context layout: one `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Single-context layout: `docs/adr/`, plus a `CONTEXT.md` at the repo root once one exists. See `docs/agents/domain.md`.

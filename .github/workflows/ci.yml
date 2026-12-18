@@ -48,7 +48,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ruby-version: ['3.2', '3.3']
+        ruby-version: ['3.2', '3.3', '3.4']
+        gemfile: [Gemfile]
+        include:
+        - ruby-version: '3.0'
+          gemfile: gemfiles/ruby_3.0.gemfile
+        - ruby-version: '3.0'
+          gemfile: gemfiles/ruby_3.0_mini_racer_0.6.gemfile
+    env:
+      BUNDLE_GEMFILE: ${{ matrix.gemfile }}
 
     steps:
     - uses: actions/checkout@v6
@@ -58,6 +66,15 @@ jobs:
       with:
         ruby-version: ${{ matrix.ruby-version }}
         bundler-cache: true
+
+    # test/integration boots these apps in child processes. Their lockfiles are for macOS, so resolve afresh.
+    - name: Install the test apps' gems
+      run: |
+        rm -f test/dummy/*.lock
+        suffix=$(ruby -e 'print ".ruby_3.0" if RUBY_VERSION < "3.1"')
+        for g in Gemfile Gemfile.no_react_rails; do
+          BUNDLE_GEMFILE="$PWD/test/dummy/$g$suffix" bundle install
+        done
 
     - name: Run tests
       run: bundle exec rake test

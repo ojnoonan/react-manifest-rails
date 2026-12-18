@@ -1,0 +1,1 @@
+const Mixed = () => <b />;

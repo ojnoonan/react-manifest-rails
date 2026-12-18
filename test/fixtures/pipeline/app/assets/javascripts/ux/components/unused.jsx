@@ -1,0 +1,1 @@
+const Unused = () => <i />;

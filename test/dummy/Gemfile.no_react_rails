@@ -1,0 +1,18 @@
+# The dummy without react-rails: proves native mode boots and serves with no react-rails gem (native_pipeline_test.rb).
+source "https://rubygems.org"
+
+gem "rails", ">= 6.1"
+gem "sprockets-rails"
+gem "sqlite3"
+gem "puma"
+
+# The gem under test
+gem "react-manifest-rails", path: "../.."
+
+group :development do
+  gem "listen"
+end
+
+group :test do
+  gem "capybara"
+end

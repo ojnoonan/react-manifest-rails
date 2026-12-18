@@ -65,6 +65,12 @@ module ReactManifest
       false
     end
 
+    # An app that moved to the native pipeline may still link the generated folder. It is gitignored, so a fresh
+    # checkout lacks it and Sprockets refuses to compile anything: "link_tree argument must be a directory".
+    def ensure_linked_dir!
+      FileUtils.mkdir_p(@config.abs_manifest_dir) if already_patched?
+    end
+
     private
 
     def manifest_path

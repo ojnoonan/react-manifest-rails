@@ -13,6 +13,9 @@ module ReactManifest
   module ComponentIndex
     FILENAME = "component_index.json".freeze
 
+    # [file_path, extractor] => [content digest, symbols]: a change re-parses only changed files.
+    EXTRACT_CACHE = {} # rubocop:disable Style/MutableConstant
+
     module_function
 
     def path(config)
@@ -38,6 +41,7 @@ module ReactManifest
 
     def build(config, controller_dirs)
       symbol_to_bundle = {}
+      symbol_to_file = {}
       bundle_own_symbols = Hash.new { |h, k| h[k] = Set.new }
       bundle_files = Hash.new { |h, k| h[k] = [] }
       bundle_dependencies = Hash.new { |h, k| h[k] = Set.new }
@@ -55,7 +59,10 @@ module ReactManifest
             # Keep first writer to ensure deterministic behavior if a symbol is duplicated.
             # Isolated dirs never register into the shared symbol index (see
             # Generator#build_controller_context for the full rationale).
-            symbol_to_bundle[symbol] ||= bundle_name unless isolated
+            unless isolated
+              symbol_to_bundle[symbol] ||= bundle_name
+              symbol_to_file[symbol] ||= file_path.delete_prefix("#{Rails.root}/")
+            end
             bundle_own_symbols[bundle_name] << symbol
           end
         end
@@ -79,16 +86,17 @@ module ReactManifest
         end
       end
 
-      { symbol_to_bundle: symbol_to_bundle, bundle_dependencies: bundle_dependencies }
+      { symbol_to_bundle: symbol_to_bundle, symbol_to_file: symbol_to_file, bundle_dependencies: bundle_dependencies }
     end
 
     def load_fresh(config, controller_dirs)
       data = JSON.parse(File.read(path(config), encoding: "utf-8"))
-      return unless data["fingerprint"] == fingerprint(config, controller_dirs)
+      return unless data["fingerprint"] == fingerprint(config, controller_dirs) && data["symbol_to_file"]
 
       bundle_dependencies = Hash.new { |h, k| h[k] = Set.new }
       data["bundle_dependencies"].each { |bundle, deps| bundle_dependencies[bundle] = deps.to_set }
-      { symbol_to_bundle: data["symbol_to_bundle"], bundle_dependencies: bundle_dependencies }
+      { symbol_to_bundle: data["symbol_to_bundle"], symbol_to_file: data["symbol_to_file"],
+        bundle_dependencies: bundle_dependencies }
     rescue StandardError
       nil
     end
@@ -97,6 +105,7 @@ module ReactManifest
       {
         "fingerprint" => fingerprint(config, controller_dirs),
         "symbol_to_bundle" => maps[:symbol_to_bundle],
+        "symbol_to_file" => maps[:symbol_to_file],
         "bundle_dependencies" => maps[:bundle_dependencies].transform_values { |deps| deps.to_a.sort }
       }
     end
@@ -128,7 +137,13 @@ module ReactManifest
 
     def extract(file_path, method)
       content = File.read(file_path, encoding: "utf-8")
-      SymbolExtractor.public_send(method, content, file_path: file_path)
+      digest = Digest::SHA256.hexdigest(content)
+      cached = EXTRACT_CACHE[[file_path, method]]
+      return cached[1] if cached && cached[0] == digest
+
+      symbols = SymbolExtractor.public_send(method, content, file_path: file_path)
+      EXTRACT_CACHE[[file_path, method]] = [digest, symbols]
+      symbols
     rescue Errno::ENOENT, Errno::EACCES, Encoding::InvalidByteSequenceError
       []
     end

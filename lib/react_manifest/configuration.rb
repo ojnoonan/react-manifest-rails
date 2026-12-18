@@ -105,6 +105,43 @@ module ReactManifest
     #   config.external_roots = ["app/assets/javascripts/vendor_components"]
     attr_accessor :external_roots
 
+    # :sprockets or :native. Left unset it is :native when Sprockets is not loaded (no sprockets-rails in the bundle)
+    # and :sprockets otherwise, so an existing app keeps running as it does. Native bundles every JS file per page
+    # with no generated files in app/. See docs/adr/0001-pipeline.md.
+    attr_accessor :pipeline
+
+    # Native: directories (relative to Rails.root) whose js/jsx/es6/js.erb files all become sources.
+    attr_accessor :source_roots
+
+    # Native: directories whose files are always vendor (UMD/IIFE globals). React is added automatically: the app's own
+    # first, then react-rails', then the copy this gem ships.
+    attr_accessor :vendor_roots
+
+    # Native: global names (components, functions, vendor globals) always included in every page. A vendor Turbolinks or
+    # Turbo is kept without being listed.
+    attr_accessor :keep
+
+    # Native: vendor global names (e.g. %w[Babel XLSX]) whose file is never linked into a page's vendor bundle. Each
+    # is served as its own bundle, fetched on demand through react_vendor_tag / react_vendor_path. Every global those
+    # helpers name in a view, helper or .js.erb is lazy already; list one here only to add it.
+    attr_accessor :lazy_vendor
+
+    # Native, production: :auto trims every namespace UMD to the members the app reads (safe mode, verified, falls
+    # back to the whole file on any doubt); false ships vendor files whole. See ReactManifest::Pipeline::VendorShaker.
+    attr_accessor :vendor_shake
+
+    # Native: component name of the app shell (a context provider wrapping every mount), or nil.
+    attr_accessor :app_shell
+
+    # Native: props for the app shell. A Hash, or a lambda taking the view context: ->(view) { { env: "x" } }.
+    attr_accessor :app_shell_props
+
+    # Native: :auto (listen for Turbolinks and Turbo) or false (never listen).
+    attr_accessor :turbolinks
+
+    # Native: camelize prop keys like react-rails' config.react.camelize_props.
+    attr_accessor :camelize_props
+
     def initialize
       @ux_root           = "app/assets/javascripts/ux"
       @app_dir           = "app"
@@ -124,6 +161,16 @@ module ReactManifest
       @stdout_logging    = false
       @external_providers = {}
       @external_roots     = []
+      @pipeline           = nil
+      @source_roots       = %w[app/assets/javascripts app/javascript]
+      @vendor_roots       = %w[vendor/javascript vendor/assets/javascripts lib/assets/javascripts public/vendor]
+      @keep               = []
+      @lazy_vendor        = []
+      @vendor_shake       = :auto
+      @app_shell          = nil
+      @app_shell_props    = {}
+      @turbolinks         = :auto
+      @camelize_props     = false
     end
 
     def dry_run?
