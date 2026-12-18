@@ -35,7 +35,7 @@ This is a Rails gem (`react-manifest-rails`) that serves each page only the Reac
 - **`AstExtractor`** (`ast_extractor.rb`): the JS engine (Acorn, Sucrase, minifier) in mini_racer. Source in `vendor/build/`, committed bundle in `vendor/ast_extractor.js`; `vendor/build/README.md` says how to rebuild it.
 - **`Vendor`, `VendorShaker`**: read UMD wrappers for their globals and trim unused members in production.
 - **`runtime/mount.js`** replaces react_ujs; **`runtime/heal.js`** fetches a component the static scan missed.
-- **`HotSwap`** (`hot_swap.rb`, `hot_swap_client.js`): development live update, in both modes. `error_overlay.js` is the error screen, opened from a button in the corner (nothing is drawn in the page); "Open in mbeditor" talks to open editors over `BroadcastChannel("mbeditor")`, with `Mbeditor.file_url` for the link; `GET /__react_manifest/frame` gives it source lines, from source dirs only.
+- **`HotSwap`** (`hot_swap.rb`, `hot_swap_client.js`): development live update, in both modes. It long-polls `/__react_manifest/changes`, or uses `HotSwapChannel` (ActionCable) when the app loaded it, with the poll as the fallback. `error_overlay.js` is the error screen, opened from a button in the corner (nothing is drawn in the page); "Open in mbeditor" talks to open editors over `BroadcastChannel("mbeditor")`, with `Mbeditor.file_url` for the link; `GET /__react_manifest/frame` gives it source lines, from source dirs only.
 - Development serves one file per script so error lines match the source. Other environments use chunks of about 256 KB.
 - Sources are UMD files and globals: no `import`, and no TypeScript (`.ts`/`.tsx` are ignored).
 

@@ -22,7 +22,7 @@ module ReactManifest
 
       tags = [native_config_tag, native_track_tag]
       # Ahead of the chunks, so the error overlay catches what one throws while it loads.
-      tags << native_script_tag(HotSwap::CLIENT_PATH, {}) if hot_swap_client_needed?
+      tags << native_script_tag(HotSwap::CLIENT_PATH, data: { cable: HotSwap.cable_url }) if hot_swap_client_needed?
       # The heal runtime goes in before the first app chunk: a file may read a name the static scan missed as it loads.
       # It is told which files this page's own chunks carry, so a read ahead of the chunk that defines a name waits for
       # that chunk instead of fetching and running the file a second time.

@@ -48,7 +48,10 @@ module ReactManifest
         javascript_include_tag("#{bundle}.js", extname: false, **bundle_tag_options(bundle, html_options))
       end
       # First, so the error overlay catches what a bundle throws while it loads.
-      tags.unshift(javascript_include_tag(HotSwap::CLIENT_PATH, extname: false, nonce: true)) if hot_swap_client_needed?
+      if hot_swap_client_needed? # a nil data value writes no attribute
+        tags.unshift(javascript_include_tag(HotSwap::CLIENT_PATH, extname: false, nonce: true,
+                                                                  data: { cable: HotSwap.cable_url }))
+      end
       safe_join(tags, "\n")
     end
 

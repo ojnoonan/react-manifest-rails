@@ -185,6 +185,8 @@ The watcher compiles only the changed file (through Sprockets, or by itself in t
 (`/__react_manifest/changes`) hands it to a small script that `react_bundle_tag` adds in development, and the
 script re-evaluates it and re-renders every mounted `react_component` node (`data-hydrate` nodes are skipped).
 
+If the app loads ActionCable, the script uses it (one WebSocket, no ActionCable JS needed) and falls back to the long-poll when the socket cannot be used.
+
 - An error adds to a button in the bottom right corner; nothing is drawn in the page. Click the button for the code around the line, the stack, a copy button and a link that opens the line in your editor. The next good save clears it.
 - Syntax errors, render errors, components that could not mount, and errors from event handlers, timers and promises are all listed there. In Sprockets mode only syntax errors and errors from hot-swapped files appear.
 - With the mbeditor gem (a version with `Mbeditor.file_url`) the link opens the file there: in an mbeditor tab that is already open, at the line, or in a new one. Browsers do not let a page bring forward a tab it did not open itself, so for a tab you opened by hand the overlay says where the file went. Without mbeditor the editor is Rails' own setting (`RAILS_EDITOR` or `EDITOR`, Rails 8.1+), otherwise VS Code.
