@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0.pre2] - 2026-12-18
+
 ### Added
 
 - Hot swap uses the app's ActionCable in development when it has one, so the page holds one WebSocket instead of long-polling. It falls back to the long-poll on its own.
