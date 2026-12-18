@@ -6,6 +6,8 @@ require "active_record/railtie"
 require "action_controller/railtie"
 require "action_view/railtie"
 require "sprockets/railtie"
+# Without it the hot swap client polls; REACT_MANIFEST_NO_CABLE=1 boots the dummy that way.
+require "action_cable/engine" unless ENV["REACT_MANIFEST_NO_CABLE"]
 
 Bundler.require(*Rails.groups)
 

@@ -6,6 +6,7 @@ module ReactManifest
     # addressed, so every answer is immutable; a digest nobody built is a 404 (the next page load
     # carries fresh tags). With +public_dir+ (production), precompiled files win over building.
     class Server
+      NOT_FOUND = [404, { "content-type" => "text/plain" }.freeze, [].freeze].freeze
       PATTERN = /\A#{Regexp.escape(Bundler::PREFIX)}([A-Za-z0-9_.-]+)-([0-9a-f]{16})\.js\z/
       CACHE_CONTROL = "public, max-age=31536000, immutable".freeze
       GZIP_MEMORY_LIMIT = 200
@@ -17,7 +18,11 @@ module ReactManifest
       end
 
       def call(env)
-        match = PATTERN.match(env["PATH_INFO"])
+        path = env["PATH_INFO"]
+        # A vendor file's own sourceMappingURL comment: dev tools ask for it beside the script. Not the app's to route.
+        return NOT_FOUND if path.start_with?(Bundler::PREFIX) && path.end_with?(".map")
+
+        match = PATTERN.match(path)
         return @app.call(env) unless match && %w[GET HEAD].include?(env["REQUEST_METHOD"])
 
         name, digest = match.captures

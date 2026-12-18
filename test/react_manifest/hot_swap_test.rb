@@ -714,3 +714,206 @@ class ErrorOverlayTest < Minitest::Test
 end
 # rubocop:enable Layout/LineLength, Style/DocumentDynamicEvalDefinition
 # rubocop:enable Metrics/ClassLength
+
+class HotSwapCableTest < ReactManifestTest
+  def setup
+    super
+    ReactManifest::HotSwap.reset!
+  end
+
+  def with_channel_loaded
+    stub_action_cable
+    load File.expand_path("../../lib/react_manifest/hot_swap_channel.rb", __dir__)
+    yield ReactManifest::HotSwapChannel
+  ensure
+    ReactManifest.send(:remove_const, :HotSwapChannel) if ReactManifest.const_defined?(:HotSwapChannel, false)
+    Object.send(:remove_const, :ActionCable) if @stubbed_cable
+  end
+
+  # A minimal ActionCable keeps the real one (and its Rails coupling) out of every other test.
+  def stub_action_cable
+    return if defined?(::ActionCable)
+
+    @stubbed_cable = true
+    Object.const_set(:ActionCable, Module.new)
+    ActionCable.const_set(:Channel, Module.new)
+    ActionCable::Channel.const_set(:Base, Class.new)
+  end
+
+  def test_push_broadcasts_the_event_on_the_stream_when_the_channel_is_loaded
+    with_channel_loaded do
+      server = mock
+      ActionCable.stubs(:server).returns(server)
+      server.expects(:broadcast).with(ReactManifest::HotSwap::STREAM,
+                                      { seq: 1, events: [{ kind: "reload", reason: "a", seq: 1 }] })
+
+      assert_equal 1, ReactManifest::HotSwap.push(kind: "reload", reason: "a")
+    end
+  end
+
+  def test_push_survives_a_failing_broadcast_and_logs_once
+    with_channel_loaded do
+      server = mock
+      server.stubs(:broadcast).raises(RuntimeError, "no adapter")
+      ActionCable.stubs(:server).returns(server)
+      Rails.logger.expects(:warn).once
+
+      assert_equal 1, ReactManifest::HotSwap.push(kind: "reload", reason: "a")
+      assert_equal 2, ReactManifest::HotSwap.push(kind: "reload", reason: "b")
+    end
+  end
+
+  def test_push_does_not_broadcast_without_the_channel
+    assert_equal 1, ReactManifest::HotSwap.push(kind: "reload", reason: "a")
+    assert_nil ReactManifest::HotSwap.cable_url
+  end
+
+  def test_cable_url_is_the_url_else_the_mount_path
+    with_channel_loaded do
+      config = Struct.new(:url, :mount_path)
+      ActionCable.stubs(:server).returns(stub(config: config.new(nil, "/cable")))
+      assert_equal "/cable", ReactManifest::HotSwap.cable_url
+
+      ActionCable.stubs(:server).returns(stub(config: config.new("wss://x.test/cable", "/cable")))
+      assert_equal "wss://x.test/cable", ReactManifest::HotSwap.cable_url
+
+      ActionCable.stubs(:server).returns(stub(config: config.new(nil, nil)))
+      assert_nil ReactManifest::HotSwap.cable_url
+    end
+  end
+
+  def test_channel_transmits_the_backlog_for_since_and_the_current_seq_without_it
+    with_channel_loaded do |channel_class|
+      ReactManifest::HotSwap.push(kind: "reload", reason: "a")
+      ReactManifest::HotSwap.push(kind: "reload", reason: "b")
+
+      with_since = channel_class.allocate
+      with_since.stubs(:params).returns(since: 1)
+      with_since.expects(:stream_from).with(ReactManifest::HotSwap::STREAM)
+      with_since.expects(:transmit).with({ seq: 2, events: [{ kind: "reload", reason: "b", seq: 2 }] })
+      with_since.subscribed
+
+      bare = channel_class.allocate
+      bare.stubs(:params).returns({})
+      bare.expects(:stream_from).with(ReactManifest::HotSwap::STREAM)
+      bare.expects(:transmit).with({ seq: 2, events: [] })
+      bare.subscribed
+    end
+  end
+end
+
+# The browser client in a bare V8: a fake WebSocket, XMLHttpRequest, document and timers.
+class HotSwapClientTest < Minitest::Test
+  HARNESS = <<~JS.freeze
+    var sockets = [], xhrs = [], timers = [], log = [], ran = [];
+    this.document = { currentScript: CABLE ? { getAttribute: function (n) { return n === "data-cable" ? CABLE : null; } } : null };
+    this.location = { protocol: "http:", host: "app.test", reload: function () { log.push("reload"); } };
+    this.setTimeout = function (f, ms) { timers.push({ f: f, ms: ms }); };
+    this.__rmOverlay = { syntax: function () {}, report: function () {}, clearFile: function () {} };
+    this.ReactManifest = { rerender: function () {} };
+    function Sock(url, protocols) { this.url = url; this.protocols = protocols; this.sent = []; this.closed = false; sockets.push(this); }
+    Sock.prototype.send = function (d) { this.sent.push(d); };
+    Sock.prototype.close = function () { this.closed = true; };
+    this.WebSocket = Sock;
+    this.XMLHttpRequest = function () { xhrs.push(this); };
+    XMLHttpRequest.prototype.open = function (m, u) { this.url = u; };
+    XMLHttpRequest.prototype.send = function () {};
+    function frame(sock, f) { sock.onmessage({ data: JSON.stringify(f) }); }
+    function ev(seq) { return { kind: "js", path: "a" + seq + ".js", source: "ran.push(" + seq + ")", seq: seq }; }
+  JS
+
+  def boot(cable: "/cable")
+    @ctx = MiniRacer::Context.new
+    @ctx.eval(["var CABLE = ", cable.to_json, ";\n", HARNESS].join)
+    @ctx.eval(File.read(ReactManifest::HotSwap::CLIENT_FILE))
+  end
+
+  def js(code) = @ctx.eval(code)
+
+  def confirmed_socket
+    js('frame(sockets[0], { type: "welcome" }); frame(sockets[0], { type: "confirm_subscription" })')
+  end
+
+  def test_subscribes_after_welcome_without_a_seq
+    boot
+
+    assert_equal "ws://app.test/cable", js("sockets[0].url")
+    assert_equal %w[actioncable-v1-json actioncable-unsupported], js("sockets[0].protocols")
+    assert_equal 0, js("xhrs.length")
+    js('frame(sockets[0], { type: "welcome" })')
+    sent = JSON.parse(js("sockets[0].sent[0]"))
+
+    assert_equal "subscribe", sent["command"]
+    assert_equal({ "channel" => "ReactManifest::HotSwapChannel", "since" => nil }, JSON.parse(sent["identifier"]))
+  end
+
+  def test_applies_new_events_and_skips_ones_already_seen
+    boot
+    confirmed_socket
+    js('frame(sockets[0], { type: "ping", message: 1766000000 })')
+    js("frame(sockets[0], { message: { seq: 2, events: [ev(1), ev(2)] } })")
+
+    assert_equal [1, 2], js("ran")
+
+    js("frame(sockets[0], { message: { seq: 3, events: [ev(2), ev(3)] } })")
+
+    assert_equal [1, 2, 3], js("ran")
+    assert_equal 0, js("log.length")
+  end
+
+  def test_reloads_when_the_seq_goes_backwards
+    boot
+    confirmed_socket
+    js("frame(sockets[0], { message: { seq: 5, events: [] } })")
+    js("frame(sockets[0], { message: { seq: 1, events: [] } })")
+
+    assert_equal ["reload"], js("log")
+  end
+
+  def test_falls_back_to_polling_when_the_socket_closes_before_confirmation
+    boot
+    js("sockets[0].onclose()")
+
+    assert_equal ["/__react_manifest/changes"], js("xhrs.map(function (x) { return x.url; })")
+    assert_equal 0, js("timers.length")
+  end
+
+  def test_falls_back_to_polling_on_error_reject_and_a_final_disconnect
+    {
+      "sockets[0].onerror()" => 1,
+      'frame(sockets[0], { type: "reject_subscription" })' => 1,
+      'frame(sockets[0], { type: "disconnect", reconnect: false })' => 1
+    }.each do |trigger, polls|
+      boot
+      js(trigger)
+      js("sockets[0].onclose()")
+
+      assert_equal polls, js("xhrs.length"), trigger
+      assert_equal 1, js("sockets.length"), trigger
+    end
+  end
+
+  def test_retries_the_cable_after_a_confirmed_socket_closes_with_the_last_seq
+    boot
+    confirmed_socket
+    js("frame(sockets[0], { message: { seq: 4, events: [] } })")
+    js("sockets[0].onclose()")
+
+    assert_equal [2000], js("timers.map(function (t) { return t.ms; })")
+    assert_equal 0, js("xhrs.length")
+
+    js("timers[0].f()")
+    js('frame(sockets[1], { type: "welcome" })')
+    identifier = JSON.parse(JSON.parse(js("sockets[1].sent[0]"))["identifier"])
+
+    assert_equal 4, identifier["since"]
+    assert_equal 0, js("xhrs.length")
+  end
+
+  def test_without_the_attribute_it_polls_as_before
+    boot(cable: nil)
+
+    assert_equal 0, js("sockets.length")
+    assert_equal ["/__react_manifest/changes"], js("xhrs.map(function (x) { return x.url; })")
+  end
+end

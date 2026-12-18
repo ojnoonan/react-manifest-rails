@@ -12,7 +12,7 @@ module ViewHelperClassBuilder
       end
 
       def javascript_include_tag(*names, **opts)
-        marks = (opts[:data] || {}).map { |k, v| " data-#{k.to_s.tr('_', '-')}=\"#{v}\"" }.join
+        marks = (opts[:data] || {}).compact.map { |k, v| " data-#{k.to_s.tr('_', '-')}=\"#{v}\"" }.join
         names.map { |name| "<script src='#{name}.js'#{marks}></script>" }.join
       end
 
@@ -575,6 +575,17 @@ class ViewHelpersTest < ReactManifestTest
 
     assert_operator tag.index("__react_manifest/client.js"), :<, tag.index("ux_users.js"), "before the bundles"
     refute_includes view.react_bundle_tag, "__react_manifest"
+  end
+
+  def test_react_bundle_tag_gives_the_client_the_cable_url_only_when_there_is_one
+    Rails.stubs(:env).returns(FakeRails::FakeEnv.new("development"))
+    ReactManifest::HotSwap.stubs(:cable_url).returns("/cable")
+
+    assert_includes host_with_bundle_tag_class.new("users").react_bundle_tag, "data-cable=\"/cable\""
+
+    ReactManifest::HotSwap.stubs(:cable_url).returns(nil)
+
+    refute_includes host_with_bundle_tag_class.new("users").react_bundle_tag, "data-cable"
   end
 
   def test_react_bundle_tag_has_no_hot_swap_client_outside_development

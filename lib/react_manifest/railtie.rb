@@ -90,6 +90,8 @@ module ReactManifest
       next unless Rails.env.development?
 
       app.middleware.insert_before ActionDispatch::Executor, ReactManifest::HotSwap::Middleware
+      # Only an app that loaded ActionCable itself; the gem never requires it.
+      require "react_manifest/hot_swap_channel" if defined?(ActionCable::Engine)
       ReactManifest.warn_slow_execjs_runtime unless ReactManifest::Pipeline.native?
     end
 

@@ -17,6 +17,17 @@
       "env": {
         "REACT_MANIFEST_PIPELINE": "native"
       }
+    },
+    {
+      "name": "Dummy Rails App (native, no cable)",
+      "runtimeExecutable": "bundle",
+      "runtimeArgs": ["exec", "rails", "server"],
+      "port": 3000,
+      "cwd": "test/dummy",
+      "env": {
+        "REACT_MANIFEST_PIPELINE": "native",
+        "REACT_MANIFEST_NO_CABLE": "1"
+      }
     }
   ]
 }

@@ -5,6 +5,8 @@ require "erb"
 module ReactManifest
   # Dev-only hot swap transport: an in-memory change log the watcher appends to,
   # and a Rack middleware that long-polls it (plus serves the browser client).
+  # When the app has ActionCable (HotSwapChannel is loaded) each push is also broadcast, and the client holds one
+  # WebSocket instead of polling; it falls back to the long-poll when the socket cannot be used.
   #
   # Long-poll rather than SSE: SSE pins a Puma thread per open tab for good.
   module HotSwap
@@ -16,6 +18,7 @@ module ReactManifest
     FRAME_CONTEXT = 4
     MAX_EVENTS = 200
     POLL_TIMEOUT = 25
+    STREAM = "react_manifest_hot_swap".freeze
 
     @mutex  = Mutex.new
     @cond   = ConditionVariable.new
@@ -32,13 +35,35 @@ module ReactManifest
 
       # Appends an event, returns its sequence number.
       def push(event)
-        @mutex.synchronize do
+        entry = @mutex.synchronize do
           @seq += 1
           @events << event.merge(seq: @seq)
           @events.shift while @events.size > MAX_EVENTS
           @cond.broadcast
-          @seq
+          @events.last
         end
+        broadcast(entry)
+        entry[:seq]
+      end
+
+      # Only when the app loaded ActionCable (see the railtie). A bad adapter must not break the watcher.
+      def broadcast(entry)
+        return unless defined?(ReactManifest::HotSwapChannel)
+
+        ActionCable.server.broadcast(STREAM, { seq: entry[:seq], events: [entry] })
+      rescue StandardError => e
+        return if @broadcast_failed
+
+        @broadcast_failed = true
+        Rails.logger&.warn("[ReactManifest] Hot swap broadcast failed, clients keep polling: #{e.message}")
+      end
+
+      # Where the client opens its WebSocket; nil without the channel or when the app sets neither url nor mount path.
+      def cable_url
+        return unless defined?(ReactManifest::HotSwapChannel)
+
+        config = ActionCable.server.config
+        config.url || config.mount_path
       end
 
       # Events with seq > +after+, waiting up to +timeout+ seconds if there are none yet.
@@ -62,6 +87,7 @@ module ReactManifest
           @seq = 0
           @events = []
           @broken = {}
+          @broadcast_failed = false
         end
       end
 

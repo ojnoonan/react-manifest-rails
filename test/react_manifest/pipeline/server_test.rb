@@ -65,6 +65,10 @@ class PipelineServerTest < Minitest::Test
     assert_equal "app", get("/rm-assets/not-a-bundle.js").body
   end
 
+  def test_a_source_map_beside_a_bundle_is_a_quiet_404_not_the_apps_routing_error
+    assert_equal 404, get("/rm-assets/dhtmlxgantt.js.map").status
+  end
+
   def test_prefers_precompiled_public_files
     Dir.mktmpdir do |dir|
       File.write(File.join(dir, "page-#{DIGEST}.js"), "public copy")
